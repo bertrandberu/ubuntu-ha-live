@@ -14,25 +14,20 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso squashfs-tools wget p7zip-full curl
+          sudo apt-get install -y xorriso squashfs-tools wget p7zip-full
 
-      - name: Download Ubuntu 24.04 LTS Desktop ISO
+      - name: Download Ubuntu 24.04.5.1 LTS Desktop ISO
         run: |
           HOST="releases.""ubuntu.com"
-          BASE_URL="https://${HOST}/24.04/"
-          ISO_NAME=$(curl -sL "$BASE_URL" | grep -oE 'ubuntu-24\.04(\.[0-9]+)?-desktop-amd64\.iso' | head -n 1)
-          echo "Fichier détecté : ${BASE_URL}${ISO_NAME}"
-          test -n "$ISO_NAME"
-          wget -q "${BASE_URL}${ISO_NAME}" -O ubuntu.iso
+          wget -q "https://${HOST}/24.04/ubuntu-24.04.5.1-desktop-amd64.iso" -O ubuntu.iso
           ls -lh ubuntu.iso
-          # Vérifie que le fichier fait plus de 2 Go (et n'est pas une page HTML)
           [ $(stat -c%s ubuntu.iso) -gt 2000000000 ]
 
       - name: Extract ISO and SquashFS
         run: |
           mkdir -p iso_extract
           7z x ubuntu.iso -oiso_extract
-          SQUASH_FILE=$(find iso_extract/casper -name "*desktop*.squashfs" -o -name "*minimal.standard.live.squashfs" | head -n 1)
+          SQUASH_FILE=$(find iso_extract/casper -name "*minimal.standard.live.squashfs" -o -name "*desktop*.squashfs" | head -n 1)
           echo "Fichier SquashFS : $SQUASH_FILE"
           test -n "$SQUASH_FILE"
           echo "SQUASH_FILE=$SQUASH_FILE" >> $GITHUB_ENV
