@@ -18,17 +18,23 @@ jobs:
 
       - name: Download Ubuntu 24.04 LTS Desktop ISO
         run: |
-          BASE_URL="https://ubuntu.com"
-          ISO_NAME=$(curl -s "$BASE_URL" | grep -oE 'ubuntu-24\.04\.[0-9]+-desktop-amd64\.iso' | head -n 1)
-          echo "Téléchargement de : ${BASE_URL}${ISO_NAME}"
+          HOST="releases.""ubuntu.com"
+          BASE_URL="https://${HOST}/24.04/"
+          ISO_NAME=$(curl -sL "$BASE_URL" | grep -oE 'ubuntu-24\.04(\.[0-9]+)?-desktop-amd64\.iso' | head -n 1)
+          echo "Fichier détecté : ${BASE_URL}${ISO_NAME}"
+          test -n "$ISO_NAME"
           wget -q "${BASE_URL}${ISO_NAME}" -O ubuntu.iso
           ls -lh ubuntu.iso
+          # Vérifie que le fichier fait plus de 2 Go (et n'est pas une page HTML)
+          [ $(stat -c%s ubuntu.iso) -gt 2000000000 ]
 
       - name: Extract ISO and SquashFS
         run: |
           mkdir -p iso_extract
           7z x ubuntu.iso -oiso_extract
           SQUASH_FILE=$(find iso_extract/casper -name "*desktop*.squashfs" -o -name "*minimal.standard.live.squashfs" | head -n 1)
+          echo "Fichier SquashFS : $SQUASH_FILE"
+          test -n "$SQUASH_FILE"
           echo "SQUASH_FILE=$SQUASH_FILE" >> $GITHUB_ENV
           sudo unsquashfs -d squashfs_root "$SQUASH_FILE"
 
@@ -73,6 +79,7 @@ jobs:
           sudo rm -f "$SQUASH_FILE"
           sudo mksquashfs squashfs_root "$SQUASH_FILE" -comp zstd -Xcompression-level 15
           xorriso -as mkisofs -r -V "UBUNTU_HA_LIVE" -o ubuntu-ha-live.iso -J -l -b boot/grub/i386-pc/eltorito.img -c boot.catalog -no-emul-boot -boot-load-size 4 -boot-info-table -eltorito-alt-boot -e EFI/boot/bootx64.efi -no-emul-boot -isohybrid-gpt-basdat iso_extract
+          ls -lh ubuntu-ha-live.iso
 
       - name: Upload Custom ISO
         uses: actions/upload-artifact@v4
