@@ -14,11 +14,15 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso squashfs-tools wget p7zip-full
+          sudo apt-get install -y xorriso squashfs-tools wget p7zip-full curl
 
       - name: Download Ubuntu 24.04 LTS Desktop ISO
         run: |
-          wget -q https://ubuntu.com -O ubuntu.iso || wget -q https://ubuntu.com -O ubuntu.iso
+          BASE_URL="https://ubuntu.com"
+          ISO_NAME=$(curl -s "$BASE_URL" | grep -oE 'ubuntu-24\.04\.[0-9]+-desktop-amd64\.iso' | head -n 1)
+          echo "Téléchargement de : ${BASE_URL}${ISO_NAME}"
+          wget -q "${BASE_URL}${ISO_NAME}" -O ubuntu.iso
+          ls -lh ubuntu.iso
 
       - name: Extract ISO and SquashFS
         run: |
