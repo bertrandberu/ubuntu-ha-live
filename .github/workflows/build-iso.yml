@@ -1,0 +1,78 @@
+name: Build Ubuntu Home Assistant Live ISO
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools wget p7zip-full
+
+      - name: Download Ubuntu 24.04 LTS Desktop ISO
+        run: |
+          wget -q https://ubuntu.com -O ubuntu.iso || wget -q https://ubuntu.com -O ubuntu.iso
+
+      - name: Extract ISO and SquashFS
+        run: |
+          mkdir -p iso_extract
+          7z x ubuntu.iso -oiso_extract
+          SQUASH_FILE=$(find iso_extract/casper -name "*desktop*.squashfs" -o -name "*minimal.standard.live.squashfs" | head -n 1)
+          echo "SQUASH_FILE=$SQUASH_FILE" >> $GITHUB_ENV
+          sudo unsquashfs -d squashfs_root "$SQUASH_FILE"
+
+      - name: Install Docker & Configure Home Assistant autostart
+        run: |
+          sudo mount --bind /dev squashfs_root/dev
+          sudo mount --bind /run squashfs_root/run
+          sudo chroot squashfs_root /bin/bash -c "
+            mount -t proc none /proc
+            mount -t sysfs none /sys
+            mount -t devpts none /dev/pts
+            echo 'nameserver 8.8.8.8' > /etc/resolv.conf
+            apt-get update
+            apt-get install -y docker.io
+            systemctl enable docker
+            umount /proc /sys /dev/pts
+          "
+          sudo umount squashfs_root/dev squashfs_root/run
+
+          cat << 'SERVICE' | sudo tee squashfs_root/etc/systemd/system/homeassistant.service
+          [Unit]
+          Description=Home Assistant Container
+          Requires=docker.service
+          After=docker.service network-online.target
+
+          [Service]
+          Restart=always
+          ExecStartPre=-/usr/bin/docker stop homeassistant
+          ExecStartPre=-/usr/bin/docker rm homeassistant
+          ExecStart=/usr/bin/docker run --name homeassistant --privileged --restart=unless-stopped -e TZ=Europe/Brussels -v /opt/homeassistant/config:/config --network=host ghcr.io/home-assistant/home-assistant:stable
+          ExecStop=/usr/bin/docker stop homeassistant
+
+          [Install]
+          WantedBy=multi-user.target
+          SERVICE
+
+          sudo mkdir -p squashfs_root/opt/homeassistant/config
+          sudo chroot squashfs_root systemctl enable homeassistant.service
+
+      - name: Rebuild SquashFS and ISO
+        run: |
+          sudo rm -f "$SQUASH_FILE"
+          sudo mksquashfs squashfs_root "$SQUASH_FILE" -comp zstd -Xcompression-level 15
+          xorriso -as mkisofs -r -V "UBUNTU_HA_LIVE" -o ubuntu-ha-live.iso -J -l -b boot/grub/i386-pc/eltorito.img -c boot.catalog -no-emul-boot -boot-load-size 4 -boot-info-table -eltorito-alt-boot -e EFI/boot/bootx64.efi -no-emul-boot -isohybrid-gpt-basdat iso_extract
+
+      - name: Upload Custom ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-ha-live-iso
+          path: ubuntu-ha-live.iso
+          retention-days: 5
